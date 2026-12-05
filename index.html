@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>智慧停車場系統 | 車牌辨識與最近空位自動指派</title>
+
+ <meta name="google-site-verification" content="ZUUFVfh-fYRX2JlhmhAGqxDTS0e-SSY2MEHrmOUysg0" />
+  <!-- 搜尋結果摘要說明 -->
+  <meta name="description" content="單層 6 車位智慧停車場監控與預約系統。支援車牌號碼輸入與辨識、離入口最近空位自動指派、5 分鐘逾時自動釋放與硬體連動展示。">
+
+  <!-- 相關搜尋關鍵字 -->
+  <meta name="keywords" content="智慧停車場, 車位預約, 車牌辨識, 智慧停車系統, 空位指派, 機電專題">
+
+  <!-- 明確允許 Google 索引與追蹤連結 -->
+  <meta name="robots" content="index, follow">
+
+  <!-- 指定正式網址（請替換為你的實際公開網址） -->
+  <link rel="canonical" href="https://github.com/aa048951609-beep/smart-parking.git/">
+
+  <!-- 社群與通訊軟體分享預覽資訊 -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="智慧停車場系統 | 車牌辨識與最近空位自動指派">
+  <meta property="og:description" content="單層 6 車位智慧停車場監控與預約系統，提供最近空位自動指派與 5 分鐘保留倒數。">
+  <meta property="og:url" content="https://github.com/aa048951609-beep/smart-parking.git/">
+
+  <!-- JSON-LD 結構化資料 -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "智慧停車場系統",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Web",
+    "inLanguage": "zh-TW",
+    "description": "單層 6 車位智慧停車場系統，具備車牌指派最近空位與 5 分鐘逾時自動取消功能。"
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg-color: #f8fafc;
+      --card-bg: #ffffff;
+      --text-main: #1e293b;
+      --text-mute: #64748b;
+      --green-gl: #10b981;
+      --red-rl: #ef4444;
+      --yellow-warn: #f59e0b;
+      --btn-green: #67c281;
+      --time-orange: #ea8547;
+      --blue-primary: #3b82f6;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      margin: 0;
+      padding: 40px 20px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 90vh;
+    }
+
+    .hidden { display: none !important; }
+
+    /* 1. 入口主選單畫面（僅保留找停車位） */
+    #landing-page { text-align: center; width: 100%; max-width: 600px; }
+    .main-title { font-size: 32px; font-weight: 800; margin-bottom: 40px; color: #334155; }
+    .menu-grid { display: flex; justify-content: center; }
+    .menu-card {
+      background: var(--card-bg); width: 220px; padding: 44px 24px; border-radius: 22px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.08); cursor: pointer; transition: all 0.3s ease;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    .menu-card:hover { transform: translateY(-8px); box-shadow: 0 15px 35px rgba(0,0,0,0.15); }
+    .menu-card img { width: 84px; height: 84px; object-fit: contain; margin-bottom: 20px; }
+    .menu-card h2 { margin: 0; font-size: 22px; color: #475569; }
+
+    /* 2. 停車場監控面板 */
+    #dashboard-page {
+      background: var(--card-bg); width: 100%; max-width: 720px;
+      border-radius: 24px; padding: 40px; box-shadow: 0 20px 40px rgba(0,0,0,0.05);
+    }
+    .top-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 20px;
+    }
+    .back-btn, .quick-assign-btn {
+      border: none; padding: 10px 18px; border-radius: 10px;
+      cursor: pointer; font-weight: bold; transition: 0.2s; font-size: 14px;
+    }
+    .back-btn { background: #e2e8f0; color: #475569; }
+    .back-btn:hover { background: #cbd5e1; }
+    .quick-assign-btn { background: var(--blue-primary); color: white; }
+    .quick-assign-btn:hover { background: #2563eb; }
+
+    .header { text-align: center; margin-bottom: 25px; }
+    .header h1 { margin: 0; font-size: 28px; font-weight: 800; }
+    .header p { color: var(--text-mute); margin-top: 8px; font-size: 15px; }
+
+    /* 車牌輸入指派列 */
+    .plate-box {
+      display: flex; gap: 10px; justify-content: center; align-items: center;
+      background: #f1f5f9; padding: 18px; border-radius: 14px; margin-bottom: 20px;
+      flex-wrap: wrap; border: 1px solid #e2e8f0;
+    }
+    .plate-input {
+      padding: 12px 16px; font-size: 18px; font-weight: 700; letter-spacing: 2px;
+      text-transform: uppercase; border: 2px solid #cbd5e1; border-radius: 10px;
+      width: 220px; text-align: center; background: #fff; color: #0f172a;
+    }
+    .plate-input:focus { outline: none; border-color: var(--blue-primary); }
+
+    .status-badge {
+      display: inline-block; background: #eff6ff; color: #3b82f6; padding: 10px 20px;
+      border-radius: 30px; font-weight: 600; font-size: 14px; margin-bottom: 25px; border: 1px solid #bfdbfe;
+      transition: all 0.3s ease;
+    }
+
+    /* 單層 6 車位區塊（純狀態展示，不可手動點選） */
+    .lot-section {
+      background: #f8fafc; padding: 25px; border-radius: 16px;
+      margin-bottom: 10px; border: 1px solid #e2e8f0;
+    }
+    .lot-title {
+      font-size: 18px; font-weight: 700; margin-bottom: 16px; color: #334155;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    }
+    .lot-note { font-size: 13px; font-weight: 500; color: var(--text-mute); }
+
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; }
+    .spot {
+      position: relative; height: 122px; border-radius: 14px;
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      color: white; cursor: default; user-select: none; border: none; padding: 8px;
+    }
+    .spot.empty { background: linear-gradient(135deg, var(--green-gl), #059669); }
+    .spot.occupied { background: linear-gradient(135deg, var(--red-rl), #dc2626); }
+    .spot.reserved { background: linear-gradient(135deg, var(--yellow-warn), #d97706); }
+    .spot-num { font-size: 32px; font-weight: 900; line-height: 1.05; margin-bottom: 2px; }
+    .spot-label { font-size: 13px; font-weight: 600; opacity: 0.95; }
+    .spot-plate { font-size: 12px; font-weight: 800; background: rgba(0,0,0,0.2); padding: 2px 8px; border-radius: 999px; margin-top: 4px; }
+
+    /* 3. 訂位確認頁面 */
+    #confirmation-page { width: 100%; max-width: 450px; text-align: center; }
+    .confirm-title { font-size: 20px; color: #333; margin-bottom: 20px; font-weight: 500; }
+    .confirm-card {
+      background: #fff; padding: 36px 30px; border-radius: 12px;
+      border: 1px solid #eaeaea; box-shadow: 0 4px 15px rgba(0,0,0,0.03);
+    }
+    .confirm-date { font-size: 22px; color: #555; margin-bottom: 10px; }
+    .confirm-time { font-size: 60px; color: var(--time-orange); font-weight: 500; margin-bottom: 24px; line-height: 1; }
+    .plate-confirm-group { margin-bottom: 22px; text-align: left; }
+    .plate-confirm-group label { display: block; font-size: 14px; font-weight: 700; color: #475569; margin-bottom: 8px; }
+    .plate-confirm-input {
+      width: 100%; box-sizing: border-box; padding: 12px 14px; font-size: 18px;
+      font-weight: 700; letter-spacing: 2px; text-transform: uppercase; text-align: center;
+      border: 2px solid #cbd5e1; border-radius: 8px; color: #0f172a;
+    }
+    .plate-confirm-input:focus { outline: none; border-color: var(--btn-green); }
+    .spot-hint { font-size: 15px; color: var(--text-mute); margin-bottom: 24px; font-weight: bold; }
+
+    .btn-keep, .btn-cancel {
+      width: 100%; padding: 15px; border-radius: 6px; font-size: 18px;
+      cursor: pointer; font-weight: 500; transition: 0.2s;
+    }
+    .btn-keep { background: var(--btn-green); color: white; border: none; margin-bottom: 12px; }
+    .btn-keep:hover { background: #5db373; }
+    .btn-cancel { background: white; color: #666; border: 1px solid #ccc; }
+    .btn-cancel:hover { background: #f9f9f9; }
+  </style>
+</head>
+<body>
+
+  <!-- 區塊 1：入口主選單（僅保留找停車位） -->
+  <div id="landing-page">
+    <div class="main-title">智慧停車場 APP 系統</div>
+    <div class="menu-grid">
+      <div class="menu-card" onclick="switchPage('landing', 'dashboard')">
+        <img src="image_6.png" alt="找停車位">
+        <h2>找停車位</h2>
+      </div>
+    </div>
+  </div>
+
+  <!-- 區塊 2：停車場監控面板（單層 6 車位，僅限系統自動指派最近空位） -->
+  <div id="dashboard-page" class="hidden">
+    <div class="top-bar">
+      <button class="back-btn" onclick="switchPage('dashboard', 'landing')">← 返回主畫面</button>
+    </div>
+
+    <div class="header">
+      <h1>車位即時監控</h1>
+      <p>請輸入車牌號碼，由系統自動指派離入口最近的空車位</p>
+    </div>
+
+    <!-- 車牌輸入區 -->
+    <div class="plate-box">
+      <input
+        type="text"
+        id="dashboard-plate-input"
+        class="plate-input"
+        placeholder="輸入車牌 如 ABC-1234"
+        maxlength="10"
+        onkeydown="if(event.key === 'Enter') openNearestConfirmation()"
+      >
+      <button class="quick-assign-btn" onclick="openNearestConfirmation()">⚡ 指派最近車位</button>
+    </div>
+
+    <div style="text-align: center;">
+      <div class="status-badge" id="assigned-spot">
+        目前無指派任務，請輸入車牌號碼進行自動配位
+      </div>
+    </div>
+
+    <!-- 單層 6 車位區（不可手動點擊） -->
+    <div class="lot-section">
+      <div class="lot-title">
+        <span>🔹 停車場車位狀態（1 ~ 6 號）</span>
+        <span class="lot-note">系統自動配位（預約中車牌倒數結束前不可重複訂位）</span>
+      </div>
+      <div class="grid">
+        <div id="spot-1" class="spot empty">
+          <div class="spot-num">1</div><div class="spot-label">空位 GL</div>
+        </div>
+        <div id="spot-2" class="spot empty">
+          <div class="spot-num">2</div><div class="spot-label">空位 GL</div>
+        </div>
+        <div id="spot-3" class="spot empty">
+          <div class="spot-num">3</div><div class="spot-label">空位 GL</div>
+        </div>
+        <div id="spot-4" class="spot empty">
+          <div class="spot-num">4</div><div class="spot-label">空位 GL</div>
+        </div>
+        <div id="spot-5" class="spot empty">
+          <div class="spot-num">5</div><div class="spot-label">空位 GL</div>
+        </div>
+        <div id="spot-6" class="spot empty">
+          <div class="spot-num">6</div><div class="spot-label">空位 GL</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 區塊 3：訂位確認頁面 -->
+  <div id="confirmation-page" class="hidden">
+    <div class="confirm-title">請確認您的訂位資訊</div>
+    <div class="confirm-card">
+      <div class="confirm-date" id="display-date">YYYY/MM/DD 星期X</div>
+      <div class="confirm-time" id="display-time">00:00</div>
+      <div class="spot-hint" id="display-spot">系統指派最近空位：第 ? 號車位</div>
+
+      <div class="plate-confirm-group">
+        <label for="confirm-plate-input">車牌號碼</label>
+        <input
+          type="text"
+          id="confirm-plate-input"
+          class="plate-confirm-input"
+          placeholder="請輸入車牌 (例如 ABC-1234)"
+          maxlength="10"
+        >
+      </div>
+
+      <button class="btn-keep" onclick="confirmReservation()">✓ 保留訂位</button>
+      <button class="btn-cancel" onclick="cancelReservation()">取消訂位</button>
+    </div>
+  </div>
+
+  <script>
+    // 離入口由近到遠的車位優先順序
+    const NEAREST_PRIORITY = [1, 2, 3, 4, 5, 6];
+
+    // 記錄目前正在保留/倒數中的預約：{ [車牌]: { spotId, timeLeft, timerId } }
+    const activeReservations = {};
+
+    let currentPendingSpot = null;
+
+    function switchPage(hideId, showId) {
+      document.getElementById(hideId + '-page').classList.add('hidden');
+      document.getElementById(showId + '-page').classList.remove('hidden');
+    }
+
+    function findNearestEmptySpot() {
+      for (const id of NEAREST_PRIORITY) {
+        const spot = document.getElementById(`spot-${id}`);
+        if (spot && spot.classList.contains('empty')) {
+          return id;
+        }
+      }
+      return null;
+    }
+
+    function normalizePlate(raw) {
+      return (raw || '').trim().toUpperCase();
+    }
+
+    function formatCountdown(seconds) {
+      const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+      const s = (seconds % 60).toString().padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    // 檢查車牌是否已有尚未逾時的訂位
+    function getExistingReservation(plate) {
+      const record = activeReservations[plate];
+      if (record && record.timeLeft > 0) {
+        return record;
+      }
+      return null;
+    }
+
+    // 唯一預約入口：輸入車牌後檢查是否已訂位，否則自動指派最近空位
+    function openNearestConfirmation() {
+      const dashInput = document.getElementById('dashboard-plate-input');
+      const plate = normalizePlate(dashInput.value);
+
+      if (!plate) {
+        alert('請先輸入車牌號碼！');
+        dashInput.focus();
+        return;
+      }
+
+      const existing = getExistingReservation(plate);
+      if (existing) {
+        const remainText = formatCountdown(existing.timeLeft);
+        alert(`車牌 ${plate} 目前已預約第 ${existing.spotId} 號車位，剩餘保留時間 ${remainText}，倒數結束前無法再次訂位！`);
+        return;
+      }
+
+      const nearestId = findNearestEmptySpot();
+      if (nearestId === null) {
+        alert('目前 6 個車位皆已滿或已預約，暫無空車位可指派！');
+        return;
+      }
+
+      currentPendingSpot = nearestId;
+
+      const now = new Date();
+      const days = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+      const dateStr = `${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()} ${days[now.getDay()]}`;
+      const hours = now.getHours().toString().padStart(2, '0');
+      const minutes = now.getMinutes().toString().padStart(2, '0');
+      const timeStr = `${hours}:${minutes}`;
+
+      document.getElementById('display-date').innerText = dateStr;
+      document.getElementById('display-time').innerText = timeStr;
+      document.getElementById('display-spot').innerText = `系統指派最近空位：第 ${nearestId} 號車位`;
+      document.getElementById('confirm-plate-input').value = plate;
+
+      switchPage('dashboard', 'confirmation');
+    }
+
+    function resetSpotToEmpty(id) {
+      const spot = document.getElementById(`spot-${id}`);
+      if (spot) {
+        spot.className = 'spot empty';
+        spot.innerHTML = `<div class="spot-num">${id}</div><div class="spot-label">空位 GL</div>`;
+      }
+    }
+
+    function confirmReservation() {
+      if (currentPendingSpot === null) return;
+
+      const plateInput = document.getElementById('confirm-plate-input');
+      const plate = normalizePlate(plateInput.value);
+
+      if (!plate) {
+        alert('請輸入車牌號碼後再保留訂位！');
+        plateInput.focus();
+        return;
+      }
+
+      // 確認頁再次防呆：若該車牌已有有效訂位，不可重複保留
+      const existing = getExistingReservation(plate);
+      if (existing) {
+        const remainText = formatCountdown(existing.timeLeft);
+        alert(`車牌 ${plate} 已有進行中的訂位（第 ${existing.spotId} 號車位，剩餘 ${remainText}），時間到前不能再次訂位！`);
+        switchPage('confirmation', 'dashboard');
+        currentPendingSpot = null;
+        return;
+      }
+
+      const id = currentPendingSpot;
+      const targetSpot = document.getElementById(`spot-${id}`);
+      if (!targetSpot || !targetSpot.classList.contains('empty')) {
+        alert('該車位已被其他預約佔用，請重新指派！');
+        switchPage('confirmation', 'dashboard');
+        currentPendingSpot = null;
+        return;
+      }
+
+      document.getElementById('dashboard-plate-input').value = plate;
+
+      const badge = document.getElementById('assigned-spot');
+      const record = {
+        spotId: id,
+        timeLeft: 300, // 5 分鐘
+        timerId: null
+      };
+      activeReservations[plate] = record;
+
+      function updateDisplay() {
+        const timeText = formatCountdown(record.timeLeft);
+
+        targetSpot.className = 'spot reserved';
+        targetSpot.innerHTML = `
+          <div class="spot-num">${id}</div>
+          <div class="spot-label">倒數 ${timeText}</div>
+          <div class="spot-plate">${plate}</div>
+        `;
+
+        badge.innerText = `✅ 車牌 ${plate} 已指派第 ${id} 號車位（保留時間 ${timeText}）`;
+        badge.style.background = '#fef3c7';
+        badge.style.color = '#d97706';
+        badge.style.borderColor = '#fde68a';
+      }
+
+      updateDisplay();
+
+      record.timerId = setInterval(() => {
+        record.timeLeft--;
+
+        if (record.timeLeft <= 0) {
+          clearInterval(record.timerId);
+          delete activeReservations[plate];
+
+          resetSpotToEmpty(id);
+
+          badge.innerText = `⚠️ 逾時取消：車牌 ${plate} 的第 ${id} 號車位預約已到期並釋放（現可重新訂位）`;
+          badge.style.background = '#fee2e2';
+          badge.style.color = '#dc2626';
+          badge.style.borderColor = '#fecaca';
+        } else {
+          updateDisplay();
+        }
+      }, 1000);
+
+      switchPage('confirmation', 'dashboard');
+      currentPendingSpot = null;
+    }
+
+    function cancelReservation() {
+      switchPage('confirmation', 'dashboard');
+      currentPendingSpot = null;
+    }
+  </script>
+
+</body>
+</html>
