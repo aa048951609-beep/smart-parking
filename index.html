@@ -5,26 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>智慧停車場系統 | 車牌辨識與最近空位自動指派</title>
 
- <meta name="google-site-verification" content="ZUUFVfh-fYRX2JlhmhAGqxDTS0e-SSY2MEHrmOUysg0" />
-  <!-- 搜尋結果摘要說明 -->
+  <meta name="google-site-verification" content="ZUUFVfh-fYRX2JlhmhAGqxDTS0e-SSY2MEHrmOUysg0" />
   <meta name="description" content="單層 6 車位智慧停車場監控與預約系統。支援車牌號碼輸入與辨識、離入口最近空位自動指派、5 分鐘逾時自動釋放與硬體連動展示。">
-
-  <!-- 相關搜尋關鍵字 -->
   <meta name="keywords" content="智慧停車場, 車位預約, 車牌辨識, 智慧停車系統, 空位指派, 機電專題">
-
-  <!-- 明確允許 Google 索引與追蹤連結 -->
   <meta name="robots" content="index, follow">
-
-  <!-- 指定正式網址（請替換為你的實際公開網址） -->
   <link rel="canonical" href="https://github.com/aa048951609-beep/smart-parking.git/">
 
-  <!-- 社群與通訊軟體分享預覽資訊 -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="智慧停車場系統 | 車牌辨識與最近空位自動指派">
   <meta property="og:description" content="單層 6 車位智慧停車場監控與預約系統，提供最近空位自動指派與 5 分鐘保留倒數。">
   <meta property="og:url" content="https://github.com/aa048951609-beep/smart-parking.git/">
 
-  <!-- JSON-LD 結構化資料 -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -187,13 +178,13 @@
 
   <!-- 區塊 2：停車場監控面板（單層 6 車位，僅限系統自動指派最近空位） -->
   <div id="dashboard-page" class="hidden">
-  <div class="top-bar">
-     <button class="back-btn" onclick="switchPage('dashboard', 'landing')">← 返回主畫面</button>
-     <div>
-       <button id="connectArduinoBtn" class="back-btn" type="button">連接 Arduino</button>
-       <span id="arduinoStatus">尚未連接</span>
-     </div>
-   </div>
+    <div class="top-bar">
+      <button class="back-btn" onclick="switchPage('dashboard', 'landing')">← 返回主畫面</button>
+      <div>
+        <button id="connectArduinoBtn" class="back-btn" type="button">連接 Arduino</button>
+        <span id="arduinoStatus">尚未連接</span>
+      </div>
+    </div>
 
     <div class="header">
       <h1>車位即時監控</h1>
@@ -273,56 +264,46 @@
   </div>
 
   <script>
-    // 離入口由近到遠的車位優先順序
     const NEAREST_PRIORITY = [1, 2, 3, 4, 5, 6];
 
-    // 記錄目前正在保留/倒數中的預約：{ [車牌]: { spotId, timeLeft, timerId } }
-    const activeReservations = {};
+    // 本地倒數計時器管理：{ [spotId]: { plate, expireAt, timerId } }
+    const localSpotTimers = {};
 
     let currentPendingSpot = null;
     let serialPort = null;
-let serialWriter = null;
-const textEncoder = new TextEncoder();
+    let serialWriter = null;
+    const textEncoder = new TextEncoder();
 
-async function connectArduino() {
-  if (!("serial" in navigator)) {
-    alert("此瀏覽器不支援 Web Serial，請改用 Chrome 或 Edge。");
-    return;
-  }
-  try {
-    serialPort = await navigator.serial.requestPort();
-    await serialPort.open({ baudRate: 9600 });
-    serialWriter = serialPort.writable.getWriter();
-    document.getElementById("arduinoStatus").textContent = "已連接 Arduino";
-  } catch (err) {
-    console.error("連接失敗：", err);
-    document.getElementById("arduinoStatus").textContent = "連接取消或失敗";
-  }
-}
+    async function connectArduino() {
+      if (!("serial" in navigator)) {
+        alert("此瀏覽器不支援 Web Serial，請改用 Chrome 或 Edge。");
+        return;
+      }
+      try {
+        serialPort = await navigator.serial.requestPort();
+        await serialPort.open({ baudRate: 9600 });
+        serialWriter = serialPort.writable.getWriter();
+        document.getElementById("arduinoStatus").textContent = "已連接 Arduino";
+      } catch (err) {
+        console.error("連接失敗：", err);
+        document.getElementById("arduinoStatus").textContent = "連接取消或失敗";
+      }
+    }
 
-async function setSpotRedLed(spotNumber, isOn) {
-  if (!serialWriter) return;
-  const command = `RED:${spotNumber}:${isOn ? "ON" : "OFF"}\n`;
-  await serialWriter.write(textEncoder.encode(command));
-}
+    async function setSpotRedLed(spotNumber, isOn) {
+      if (!serialWriter) return;
+      const command = `RED:${spotNumber}:${isOn ? "ON" : "OFF"}\n`;
+      console.log("送出指令：", command.trim());
+      await serialWriter.write(textEncoder.encode(command));
+    }
 
-document
-  .getElementById("connectArduinoBtn")
-  ?.addEventListener("click", connectArduino);
+    document
+      .getElementById("connectArduinoBtn")
+      ?.addEventListener("click", connectArduino);
 
     function switchPage(hideId, showId) {
       document.getElementById(hideId + '-page').classList.add('hidden');
       document.getElementById(showId + '-page').classList.remove('hidden');
-    }
-
-    function findNearestEmptySpot() {
-      for (const id of NEAREST_PRIORITY) {
-        const spot = document.getElementById(`spot-${id}`);
-        if (spot && spot.classList.contains('empty')) {
-          return id;
-        }
-      }
-      return null;
     }
 
     function normalizePlate(raw) {
@@ -330,19 +311,149 @@ document
     }
 
     function formatCountdown(seconds) {
-      const m = Math.floor(seconds / 60).toString().padStart(2, '0');
-      const s = (seconds % 60).toString().padStart(2, '0');
+      const safeSec = Math.max(0, Math.floor(seconds));
+      const m = Math.floor(safeSec / 60).toString().padStart(2, '0');
+      const s = (safeSec % 60).toString().padStart(2, '0');
       return `${m}:${s}`;
     }
 
-    // 檢查車牌是否已有尚未逾時的訂位
-    function getExistingReservation(plate) {
-      const record = activeReservations[plate];
-      if (record && record.timeLeft > 0) {
-        return record;
+    function isSpotReservedInCloud(id) {
+      const cloudSpot = window.cloudSpotsState?.[id];
+      if (!cloudSpot || cloudSpot.status !== "reserved") return false;
+      if (cloudSpot.expireAt && Date.now() >= cloudSpot.expireAt) return false;
+      return true;
+    }
+
+    function findNearestEmptySpot() {
+      for (const id of NEAREST_PRIORITY) {
+        const spot = document.getElementById(`spot-${id}`);
+        const isLocalEmpty = spot && spot.classList.contains('empty');
+        if (isLocalEmpty && !isSpotReservedInCloud(id)) {
+          return id;
+        }
       }
       return null;
     }
+
+    // 檢查車牌是否已有尚未逾時的訂位（優先查雲端狀態）
+    function getExistingReservation(plate) {
+      const cloudState = window.cloudSpotsState || {};
+      const now = Date.now();
+      for (let id = 1; id <= 6; id++) {
+        const s = cloudState[id];
+        if (s && s.status === "reserved" && normalizePlate(s.plate) === plate) {
+          const remainSec = s.expireAt ? Math.max(0, Math.ceil((s.expireAt - now) / 1000)) : 300;
+          if (remainSec > 0) {
+            return { spotId: id, timeLeft: remainSec };
+          }
+        }
+      }
+
+      const localRec = localSpotTimers[plate];
+      if (localRec) {
+        const remainSec = Math.max(0, Math.ceil((localRec.expireAt - now) / 1000));
+        if (remainSec > 0) {
+          return { spotId: localRec.spotId, timeLeft: remainSec };
+        }
+      }
+      return null;
+    }
+
+    function resetSpotToEmpty(id) {
+      const spot = document.getElementById(`spot-${id}`);
+      if (spot) {
+        spot.className = 'spot empty';
+        spot.innerHTML = `<div class="spot-num">${id}</div><div class="spot-label">空位 GL</div>`;
+      }
+    }
+
+    function renderReservedSpot(id, plate, remainSec) {
+      const spot = document.getElementById(`spot-${id}`);
+      if (!spot) return;
+      const timeText = formatCountdown(remainSec);
+      spot.className = 'spot reserved';
+      spot.innerHTML = `
+        <div class="spot-num">${id}</div>
+        <div class="spot-label">倒數 ${timeText}</div>
+        <div class="spot-plate">${plate}</div>
+      `;
+    }
+
+    function clearSpotTimer(id) {
+      if (localSpotTimers[id]?.timerId) {
+        clearInterval(localSpotTimers[id].timerId);
+      }
+      delete localSpotTimers[id];
+    }
+
+    function startSpotCountdown(id, plate, expireAt) {
+      clearSpotTimer(id);
+
+      function tick() {
+        const remainSec = Math.max(0, Math.ceil((expireAt - Date.now()) / 1000));
+        if (remainSec <= 0) {
+          clearSpotTimer(id);
+          resetSpotToEmpty(id);
+          setSpotRedLed(id, false);
+
+          if (typeof window.releaseSpotInCloud === "function") {
+            window.releaseSpotInCloud(id);
+          }
+
+          const badge = document.getElementById('assigned-spot');
+          badge.innerText = `⚠️ 逾時取消：車牌 ${plate} 的第 ${id} 號車位預約已到期並釋放（現可重新訂位）`;
+          badge.style.background = '#fee2e2';
+          badge.style.color = '#dc2626';
+          badge.style.borderColor = '#fecaca';
+          return;
+        }
+
+        renderReservedSpot(id, plate, remainSec);
+      }
+
+      tick();
+      localSpotTimers[id] = {
+        plate,
+        expireAt,
+        timerId: setInterval(tick, 1000)
+      };
+    }
+
+    // 供 Firebase onValue 即時同步其他設備的車位狀態
+    window.onCloudSpotUpdated = function(id, spotData) {
+      const now = Date.now();
+      const isActiveReserved =
+        spotData &&
+        spotData.status === "reserved" &&
+        (!spotData.expireAt || spotData.expireAt > now);
+
+      if (isActiveReserved) {
+        const plate = normalizePlate(spotData.plate || "已預約");
+        const expireAt = spotData.expireAt || (now + 300000);
+        const remainSec = Math.max(0, Math.ceil((expireAt - now) / 1000));
+        renderReservedSpot(id, plate, remainSec);
+
+        // 若本地尚未有此車位的倒數計時，補上畫面倒數顯示（到期釋放交由雲端或原預約端處理）
+        if (!localSpotTimers[id]) {
+          localSpotTimers[id] = {
+            plate,
+            expireAt,
+            timerId: setInterval(() => {
+              const sec = Math.max(0, Math.ceil((expireAt - Date.now()) / 1000));
+              if (sec <= 0) {
+                clearSpotTimer(id);
+                resetSpotToEmpty(id);
+              } else {
+                renderReservedSpot(id, plate, sec);
+              }
+            }, 1000)
+          };
+        }
+      } else {
+        clearSpotTimer(id);
+        resetSpotToEmpty(id);
+      }
+    };
 
     // 唯一預約入口：輸入車牌後檢查是否已訂位，否則自動指派最近空位
     function openNearestConfirmation() {
@@ -386,15 +497,7 @@ document
       switchPage('dashboard', 'confirmation');
     }
 
-    function resetSpotToEmpty(id) {
-      const spot = document.getElementById(`spot-${id}`);
-      if (spot) {
-        spot.className = 'spot empty';
-        spot.innerHTML = `<div class="spot-num">${id}</div><div class="spot-label">空位 GL</div>`;
-      }
-    }
-
-    function confirmReservation() {
+    async function confirmReservation() {
       if (currentPendingSpot === null) return;
 
       const plateInput = document.getElementById('confirm-plate-input');
@@ -406,20 +509,27 @@ document
         return;
       }
 
-      // 確認頁再次防呆：若該車牌已有有效訂位，不可重複保留
       const existing = getExistingReservation(plate);
       if (existing) {
         const remainText = formatCountdown(existing.timeLeft);
         alert(`車牌 ${plate} 已有進行中的訂位（第 ${existing.spotId} 號車位，剩餘 ${remainText}），時間到前不能再次訂位！`);
+        setSpotRedLed(currentPendingSpot, false);
         switchPage('confirmation', 'dashboard');
         currentPendingSpot = null;
         return;
       }
 
       const id = currentPendingSpot;
-      const targetSpot = document.getElementById(`spot-${id}`);
-      if (!targetSpot || !targetSpot.classList.contains('empty')) {
-        alert('該車位已被其他預約佔用，請重新指派！');
+      const durationMs = 300000; // 5 分鐘
+
+      let committed = true;
+      if (typeof window.reserveSpotInCloud === "function") {
+        committed = await window.reserveSpotInCloud(id, plate, durationMs);
+      }
+
+      if (!committed) {
+        alert(`第 ${id} 號車位剛被其他設備預約，請重新指派！`);
+        setSpotRedLed(id, false);
         switchPage('confirmation', 'dashboard');
         currentPendingSpot = null;
         return;
@@ -427,114 +537,94 @@ document
 
       document.getElementById('dashboard-plate-input').value = plate;
 
+      const expireAt = Date.now() + durationMs;
+      startSpotCountdown(id, plate, expireAt);
+
       const badge = document.getElementById('assigned-spot');
-      const record = {
-        spotId: id,
-        timeLeft: 300, // 5 分鐘
-        timerId: null
-      };
-      activeReservations[plate] = record;
-
-      function updateDisplay() {
-        const timeText = formatCountdown(record.timeLeft);
-
-        targetSpot.className = 'spot reserved';
-        targetSpot.innerHTML = `
-          <div class="spot-num">${id}</div>
-          <div class="spot-label">倒數 ${timeText}</div>
-          <div class="spot-plate">${plate}</div>
-        `;
-
-        badge.innerText = `✅ 車牌 ${plate} 已指派第 ${id} 號車位（保留時間 ${timeText}）`;
-        badge.style.background = '#fef3c7';
-        badge.style.color = '#d97706';
-        badge.style.borderColor = '#fde68a';
-      }
-
-      updateDisplay();
-
-      record.timerId = setInterval(() => {
-        record.timeLeft--;
-
-        if (record.timeLeft <= 0) {
-          clearInterval(record.timerId);
-          delete activeReservations[plate];
-
-          resetSpotToEmpty(id);
-          setSpotRedLed(id, false);
-
-          badge.innerText = `⚠️ 逾時取消：車牌 ${plate} 的第 ${id} 號車位預約已到期並釋放（現可重新訂位）`;
-          badge.style.background = '#fee2e2';
-          badge.style.color = '#dc2626';
-          badge.style.borderColor = '#fecaca';
-        } else {
-          updateDisplay();
-        }
-      }, 1000);
+      badge.innerText = `✅ 車牌 ${plate} 已指派第 ${id} 號車位（保留時間 05:00）`;
+      badge.style.background = '#fef3c7';
+      badge.style.color = '#d97706';
+      badge.style.borderColor = '#fde68a';
 
       switchPage('confirmation', 'dashboard');
       currentPendingSpot = null;
     }
 
     function cancelReservation() {
+      if (currentPendingSpot !== null) {
+        setSpotRedLed(currentPendingSpot, false);
+      }
       switchPage('confirmation', 'dashboard');
       currentPendingSpot = null;
     }
   </script>
+
   <script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-  import {
-    getDatabase, ref, onValue, runTransaction, update
-  } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getDatabase, ref, onValue, runTransaction, update
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-  const firebaseConfig = {
-    apiKey: "AIzaSyAJ6WHEKgKJ7cSA6n4iChX60fp1pPjJsxk",
-    authDomain: "smart-parking-47324.firebaseapp.com",
-    databaseURL: "https://smart-parking-47324-default-rtdb.asia-southeast1.firebasedatabase.app",
-    projectId: "smart-parking-47324",
-    storageBucket: "smart-parking-47324.firebasestorage.app",
-    messagingSenderId: "6088157706",
-    appId: "1:6088157706:web:88792c582fee56a33b8df3",
-    measurementId: "G-SMLRFBYTDW"
-  };
+    const firebaseConfig = {
+      apiKey: "AIzaSyAJ6WHEKgKJ7cSA6n4iChX60fp1pPjJsxk",
+      authDomain: "smart-parking-47324.firebaseapp.com",
+      databaseURL: "https://smart-parking-47324-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "smart-parking-47324",
+      storageBucket: "smart-parking-47324.firebasestorage.app",
+      messagingSenderId: "6088157706",
+      appId: "1:6088157706:web:88792c582fee56a33b8df3",
+      measurementId: "G-SMLRFBYTDW"
+    };
 
-  const app = initializeApp(firebaseConfig);
-  const db = getDatabase(app);
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
 
-  window.cloudSpotsState = {};
+    window.cloudSpotsState = {};
 
-  onValue(ref(db, "spots"), (snapshot) => {
-    const data = snapshot.val() || {};
-    window.cloudSpotsState = data;
-    for (let id = 1; id <= 6; id++) {
-      const spot = data[id] || { status: "empty", plate: "", expireAt: 0 };
-      if (typeof setSpotRedLed === "function") {
-        setSpotRedLed(id, spot.status === "reserved");
+    onValue(ref(db, "spots"), (snapshot) => {
+      const data = snapshot.val() || {};
+      window.cloudSpotsState = data;
+
+      for (let id = 1; id <= 6; id++) {
+        const spot = data[id] || { status: "empty", plate: "", expireAt: 0 };
+        const isReserved = spot.status === "reserved" && (!spot.expireAt || spot.expireAt > Date.now());
+
+        if (typeof setSpotRedLed === "function") {
+          setSpotRedLed(id, isReserved);
+        }
+        if (typeof window.onCloudSpotUpdated === "function") {
+          window.onCloudSpotUpdated(id, spot);
+        }
       }
-      if (typeof window.onCloudSpotUpdated === "function") {
-        window.onCloudSpotUpdated(id, spot);
-      }
-    }
-  });
-
-  window.reserveSpotInCloud = async function(spotId, plate, durationMs = 300000) {
-    const result = await runTransaction(ref(db, `spots/${spotId}`), (current) => {
-      if (current === null || current.status === "empty") {
-        return { status: "reserved", plate: plate || "", expireAt: Date.now() + durationMs };
-      }
-      return;
     });
-    return Boolean(result.committed);
-  };
 
-  window.releaseSpotInCloud = function(spotId) {
-    return update(ref(db, `spots/${spotId}`), {
-      status: "empty",
-      plate: "",
-      expireAt: 0
-    });
-  };
-</script>
+    window.reserveSpotInCloud = async function(spotId, plate, durationMs = 300000) {
+      const result = await runTransaction(ref(db, `spots/${spotId}`), (current) => {
+        const now = Date.now();
+        const isCurrentlyOccupied =
+          current &&
+          current.status === "reserved" &&
+          (!current.expireAt || current.expireAt > now);
 
+        if (!isCurrentlyOccupied) {
+          return {
+            status: "reserved",
+            plate: plate || "",
+            expireAt: now + durationMs
+          };
+        }
+        return;
+      });
+      return Boolean(result.committed);
+    };
+
+    window.releaseSpotInCloud = function(spotId) {
+      return update(ref(db, `spots/${spotId}`), {
+        status: "empty",
+        plate: "",
+        expireAt: 0
+      });
+    };
+  </script>
 </body>
 </html>
