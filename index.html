@@ -481,6 +481,60 @@ document
       currentPendingSpot = null;
     }
   </script>
+  <script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import {
+    getDatabase, ref, onValue, runTransaction, update
+  } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyAJ6WHEKgKJ7cSA6n4iChX60fp1pPjJsxk",
+    authDomain: "smart-parking-47324.firebaseapp.com",
+    databaseURL: "https://smart-parking-47324-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "smart-parking-47324",
+    storageBucket: "smart-parking-47324.firebasestorage.app",
+    messagingSenderId: "6088157706",
+    appId: "1:6088157706:web:88792c582fee56a33b8df3",
+    measurementId: "G-SMLRFBYTDW"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+
+  window.cloudSpotsState = {};
+
+  onValue(ref(db, "spots"), (snapshot) => {
+    const data = snapshot.val() || {};
+    window.cloudSpotsState = data;
+    for (let id = 1; id <= 6; id++) {
+      const spot = data[id] || { status: "empty", plate: "", expireAt: 0 };
+      if (typeof setSpotRedLed === "function") {
+        setSpotRedLed(id, spot.status === "reserved");
+      }
+      if (typeof window.onCloudSpotUpdated === "function") {
+        window.onCloudSpotUpdated(id, spot);
+      }
+    }
+  });
+
+  window.reserveSpotInCloud = async function(spotId, plate, durationMs = 300000) {
+    const result = await runTransaction(ref(db, `spots/${spotId}`), (current) => {
+      if (current === null || current.status === "empty") {
+        return { status: "reserved", plate: plate || "", expireAt: Date.now() + durationMs };
+      }
+      return;
+    });
+    return Boolean(result.committed);
+  };
+
+  window.releaseSpotInCloud = function(spotId) {
+    return update(ref(db, `spots/${spotId}`), {
+      status: "empty",
+      plate: "",
+      expireAt: 0
+    });
+  };
+</script>
 
 </body>
 </html>
