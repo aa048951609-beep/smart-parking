@@ -272,7 +272,10 @@
     let currentPendingSpot = null;
     let serialPort = null;
     let serialWriter = null;
+    let serialReader = null;
+    let serialReadLoopActive = false;
     const textEncoder = new TextEncoder();
+    const textDecoder = new TextDecoder();
 
     async function connectArduino() {
       if (!("serial" in navigator)) {
@@ -284,9 +287,65 @@
         await serialPort.open({ baudRate: 9600 });
         serialWriter = serialPort.writable.getWriter();
         document.getElementById("arduinoStatus").textContent = "已連接 Arduino";
+        startSerialReader();
       } catch (err) {
         console.error("連接失敗：", err);
         document.getElementById("arduinoStatus").textContent = "連接取消或失敗";
+      }
+    }
+
+    async function startSerialReader() {
+      if (!serialPort || !serialPort.readable || serialReadLoopActive) return;
+      serialReadLoopActive = true;
+      serialReader = serialPort.readable.getReader();
+      let buffer = "";
+
+      try {
+        while (true) {
+          const { value, done } = await serialReader.read();
+          if (done) break;
+          buffer += textDecoder.decode(value, { stream: true });
+
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() || "";
+
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line) continue;
+            handleSerialMessage(line);
+          }
+        }
+      } catch (err) {
+        console.error("讀取序列埠資料中斷：", err);
+      } finally {
+        serialReadLoopActive = false;
+        if (serialReader) {
+          serialReader.releaseLock();
+          serialReader = null;
+        }
+      }
+    }
+
+    function handleSerialMessage(line) {
+      // 預期格式：SENSOR:1:OCCUPIED 或 SENSOR:4:EMPTY
+      const match = line.match(/^SENSOR:([1-6]):(OCCUPIED|EMPTY)$/i);
+      if (!match) return;
+
+      const spotId = Number(match[1]);
+      const state = match[2].toUpperCase();
+      console.log("收到感測器回報：", spotId, state);
+
+      if (state === "OCCUPIED") {
+        if (typeof window.setSpotOccupiedInCloud === "function") {
+          window.setSpotOccupiedInCloud(spotId);
+        } else {
+          clearSpotTimer(spotId);
+          renderOccupiedSpot(spotId);
+        }
+      } else if (state === "EMPTY") {
+        if (typeof window.setSpotEmptyFromSensorInCloud === "function") {
+          window.setSpotEmptyFromSensorInCloud(spotId);
+        }
       }
     }
 
@@ -317,18 +376,23 @@
       return `${m}:${s}`;
     }
 
-    function isSpotReservedInCloud(id) {
+    function isSpotUnavailableInCloud(id) {
       const cloudSpot = window.cloudSpotsState?.[id];
-      if (!cloudSpot || cloudSpot.status !== "reserved") return false;
-      if (cloudSpot.expireAt && Date.now() >= cloudSpot.expireAt) return false;
-      return true;
+      if (!cloudSpot) return false;
+      if (cloudSpot.status === "occupied") return true;
+      if (cloudSpot.status === "reserved") {
+        if (!cloudSpot.expireAt || Date.now() < cloudSpot.expireAt) {
+          return true;
+        }
+      }
+      return false;
     }
 
     function findNearestEmptySpot() {
       for (const id of NEAREST_PRIORITY) {
         const spot = document.getElementById(`spot-${id}`);
         const isLocalEmpty = spot && spot.classList.contains('empty');
-        if (isLocalEmpty && !isSpotReservedInCloud(id)) {
+        if (isLocalEmpty && !isSpotUnavailableInCloud(id)) {
           return id;
         }
       }
@@ -365,6 +429,16 @@
         spot.className = 'spot empty';
         spot.innerHTML = `<div class="spot-num">${id}</div><div class="spot-label">空位 GL</div>`;
       }
+    }
+
+    function renderOccupiedSpot(id) {
+      const spot = document.getElementById(`spot-${id}`);
+      if (!spot) return;
+      spot.className = 'spot occupied';
+      spot.innerHTML = `
+        <div class="spot-num">${id}</div>
+        <div class="spot-label">已停入 RL</div>
+      `;
     }
 
     function renderReservedSpot(id, plate, remainSec) {
@@ -419,8 +493,14 @@
       };
     }
 
-    // 供 Firebase onValue 即時同步其他設備的車位狀態
+    // 供 Firebase onValue 即時同步其他設備與感測器的車位狀態
     window.onCloudSpotUpdated = function(id, spotData) {
+      if (spotData && spotData.status === "occupied") {
+        clearSpotTimer(id);
+        renderOccupiedSpot(id);
+        return;
+      }
+
       const now = Date.now();
       const isActiveReserved =
         spotData &&
@@ -433,7 +513,6 @@
         const remainSec = Math.max(0, Math.ceil((expireAt - now) / 1000));
         renderReservedSpot(id, plate, remainSec);
 
-        // 若本地尚未有此車位的倒數計時，補上畫面倒數顯示（到期釋放交由雲端或原預約端處理）
         if (!localSpotTimers[id]) {
           localSpotTimers[id] = {
             plate,
@@ -528,7 +607,7 @@
       }
 
       if (!committed) {
-        alert(`第 ${id} 號車位剛被其他設備預約，請重新指派！`);
+        alert(`第 ${id} 號車位剛被其他設備預約或已有車停入，請重新指派！`);
         setSpotRedLed(id, false);
         switchPage('confirmation', 'dashboard');
         currentPendingSpot = null;
@@ -587,10 +666,11 @@
 
       for (let id = 1; id <= 6; id++) {
         const spot = data[id] || { status: "empty", plate: "", expireAt: 0 };
+        const isOccupied = spot.status === "occupied";
         const isReserved = spot.status === "reserved" && (!spot.expireAt || spot.expireAt > Date.now());
 
         if (typeof setSpotRedLed === "function") {
-          setSpotRedLed(id, isReserved);
+          setSpotRedLed(id, isOccupied || isReserved);
         }
         if (typeof window.onCloudSpotUpdated === "function") {
           window.onCloudSpotUpdated(id, spot);
@@ -603,8 +683,10 @@
         const now = Date.now();
         const isCurrentlyOccupied =
           current &&
-          current.status === "reserved" &&
-          (!current.expireAt || current.expireAt > now);
+          (
+            current.status === "occupied" ||
+            (current.status === "reserved" && (!current.expireAt || current.expireAt > now))
+          );
 
         if (!isCurrentlyOccupied) {
           return {
@@ -623,6 +705,23 @@
         status: "empty",
         plate: "",
         expireAt: 0
+      });
+    };
+
+    window.setSpotOccupiedInCloud = function(spotId) {
+      return update(ref(db, `spots/${spotId}`), {
+        status: "occupied",
+        plate: "",
+        expireAt: 0
+      });
+    };
+
+    window.setSpotEmptyFromSensorInCloud = async function(spotId) {
+      await runTransaction(ref(db, `spots/${spotId}`), (current) => {
+        if (!current || current.status === "occupied") {
+          return { status: "empty", plate: "", expireAt: 0 };
+        }
+        return;
       });
     };
   </script>
