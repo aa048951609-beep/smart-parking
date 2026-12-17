@@ -187,9 +187,13 @@
 
   <!-- 區塊 2：停車場監控面板（單層 6 車位，僅限系統自動指派最近空位） -->
   <div id="dashboard-page" class="hidden">
-    <div class="top-bar">
-      <button class="back-btn" onclick="switchPage('dashboard', 'landing')">← 返回主畫面</button>
-    </div>
+  <div class="top-bar">
+     <button class="back-btn" onclick="switchPage('dashboard', 'landing')">← 返回主畫面</button>
+     <div>
+       <button id="connectArduinoBtn" class="back-btn" type="button">連接 Arduino</button>
+       <span id="arduinoStatus">尚未連接</span>
+     </div>
+   </div>
 
     <div class="header">
       <h1>車位即時監控</h1>
@@ -276,6 +280,35 @@
     const activeReservations = {};
 
     let currentPendingSpot = null;
+    let serialPort = null;
+let serialWriter = null;
+const textEncoder = new TextEncoder();
+
+async function connectArduino() {
+  if (!("serial" in navigator)) {
+    alert("此瀏覽器不支援 Web Serial，請改用 Chrome 或 Edge。");
+    return;
+  }
+  try {
+    serialPort = await navigator.serial.requestPort();
+    await serialPort.open({ baudRate: 9600 });
+    serialWriter = serialPort.writable.getWriter();
+    document.getElementById("arduinoStatus").textContent = "已連接 Arduino";
+  } catch (err) {
+    console.error("連接失敗：", err);
+    document.getElementById("arduinoStatus").textContent = "連接取消或失敗";
+  }
+}
+
+async function setSpotRedLed(spotNumber, isOn) {
+  if (!serialWriter) return;
+  const command = `RED:${spotNumber}:${isOn ? "ON" : "OFF"}\n`;
+  await serialWriter.write(textEncoder.encode(command));
+}
+
+document
+  .getElementById("connectArduinoBtn")
+  ?.addEventListener("click", connectArduino);
 
     function switchPage(hideId, showId) {
       document.getElementById(hideId + '-page').classList.add('hidden');
@@ -336,6 +369,7 @@
       }
 
       currentPendingSpot = nearestId;
+      setSpotRedLed(currentPendingSpot, true);
 
       const now = new Date();
       const days = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
@@ -427,6 +461,7 @@
           delete activeReservations[plate];
 
           resetSpotToEmpty(id);
+          setSpotRedLed(id, false);
 
           badge.innerText = `⚠️ 逾時取消：車牌 ${plate} 的第 ${id} 號車位預約已到期並釋放（現可重新訂位）`;
           badge.style.background = '#fee2e2';
