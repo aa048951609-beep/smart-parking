@@ -274,6 +274,7 @@
     let serialWriter = null;
     let serialReader = null;
     let serialReadLoopActive = false;
+    let lastGateFullState = null; // null = 尚未同步, true = 全滿已斷電, false = 未滿已通電
     const textEncoder = new TextEncoder();
     const textDecoder = new TextDecoder();
 
@@ -286,8 +287,10 @@
         serialPort = await navigator.serial.requestPort();
         await serialPort.open({ baudRate: 9600 });
         serialWriter = serialPort.writable.getWriter();
+        lastGateFullState = null;
         document.getElementById("arduinoStatus").textContent = "已連接 Arduino";
         startSerialReader();
+        syncGatePowerBySpots();
       } catch (err) {
         console.error("連接失敗：", err);
         document.getElementById("arduinoStatus").textContent = "連接取消或失敗";
@@ -354,6 +357,42 @@
       const command = `RED:${spotNumber}:${isOn ? "ON" : "OFF"}\n`;
       console.log("送出指令：", command.trim());
       await serialWriter.write(textEncoder.encode(command));
+    }
+
+    async function setGatePower(enablePower) {
+      if (!serialWriter) return;
+      const command = enablePower ? "GATE:POWER:ON\n" : "GATE:POWER:OFF\n";
+      console.log("送出指令：", command.trim());
+      await serialWriter.write(textEncoder.encode(command));
+    }
+
+    function isSpotFullForGate(id) {
+      const now = Date.now();
+      const cloudSpot = window.cloudSpotsState?.[id];
+      if (cloudSpot) {
+        if (cloudSpot.status === "occupied") return true;
+        if (cloudSpot.status === "reserved" && (!cloudSpot.expireAt || cloudSpot.expireAt > now)) {
+          return true;
+        }
+        if (cloudSpot.status === "empty") return false;
+      }
+
+      const spotEl = document.getElementById(`spot-${id}`);
+      if (!spotEl) return false;
+      return spotEl.classList.contains("occupied") || spotEl.classList.contains("reserved");
+    }
+
+    function syncGatePowerBySpots() {
+      const allFull = NEAREST_PRIORITY.every((id) => isSpotFullForGate(id));
+      if (!serialWriter) return;
+
+      if (allFull && lastGateFullState !== true) {
+        lastGateFullState = true;
+        setGatePower(false);
+      } else if (!allFull && lastGateFullState !== false) {
+        lastGateFullState = false;
+        setGatePower(true);
+      }
     }
 
     document
@@ -429,6 +468,7 @@
         spot.className = 'spot empty';
         spot.innerHTML = `<div class="spot-num">${id}</div><div class="spot-label">空位 GL</div>`;
       }
+      syncGatePowerBySpots();
     }
 
     function renderOccupiedSpot(id) {
@@ -439,6 +479,7 @@
         <div class="spot-num">${id}</div>
         <div class="spot-label">已停入 RL</div>
       `;
+      syncGatePowerBySpots();
     }
 
     function renderReservedSpot(id, plate, remainSec) {
@@ -451,6 +492,7 @@
         <div class="spot-label">倒數 ${timeText}</div>
         <div class="spot-plate">${plate}</div>
       `;
+      syncGatePowerBySpots();
     }
 
     function clearSpotTimer(id) {
@@ -533,6 +575,11 @@
         resetSpotToEmpty(id);
       }
     };
+
+    // 每秒檢查一次是否全滿或有預約到期，確保滿場斷電／空位復電即時同步
+    setInterval(() => {
+      syncGatePowerBySpots();
+    }, 1000);
 
     // 唯一預約入口：輸入車牌後檢查是否已訂位，否則自動指派最近空位
     function openNearestConfirmation() {
@@ -675,6 +722,10 @@
         if (typeof window.onCloudSpotUpdated === "function") {
           window.onCloudSpotUpdated(id, spot);
         }
+      }
+
+      if (typeof syncGatePowerBySpots === "function") {
+        syncGatePowerBySpots();
       }
     });
 
