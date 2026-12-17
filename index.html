@@ -275,8 +275,22 @@
     let serialReader = null;
     let serialReadLoopActive = false;
     let lastGateFullState = null; // null = 尚未同步, true = 全滿已斷電, false = 未滿已通電
+    let serialWriteQueue = Promise.resolve();
     const textEncoder = new TextEncoder();
     const textDecoder = new TextDecoder();
+
+    function enqueueSerialWrite(command) {
+      if (!serialWriter) return Promise.resolve();
+      serialWriteQueue = serialWriteQueue
+        .then(async () => {
+          console.log("送出指令：", command.trim());
+          await serialWriter.write(textEncoder.encode(command));
+        })
+        .catch((err) => {
+          console.error("序列埠寫入失敗：", err);
+        });
+      return serialWriteQueue;
+    }
 
     async function connectArduino() {
       if (!("serial" in navigator)) {
@@ -355,15 +369,13 @@
     async function setSpotRedLed(spotNumber, isOn) {
       if (!serialWriter) return;
       const command = `RED:${spotNumber}:${isOn ? "ON" : "OFF"}\n`;
-      console.log("送出指令：", command.trim());
-      await serialWriter.write(textEncoder.encode(command));
+      return enqueueSerialWrite(command);
     }
 
     async function setGatePower(enablePower) {
       if (!serialWriter) return;
       const command = enablePower ? "GATE:POWER:ON\n" : "GATE:POWER:OFF\n";
-      console.log("送出指令：", command.trim());
-      await serialWriter.write(textEncoder.encode(command));
+      return enqueueSerialWrite(command);
     }
 
     function isSpotFullForGate(id) {
@@ -516,6 +528,8 @@
             window.releaseSpotInCloud(id);
           }
 
+          syncGatePowerBySpots();
+
           const badge = document.getElementById('assigned-spot');
           badge.innerText = `⚠️ 逾時取消：車牌 ${plate} 的第 ${id} 號車位預約已到期並釋放（現可重新訂位）`;
           badge.style.background = '#fee2e2';
@@ -564,6 +578,7 @@
               if (sec <= 0) {
                 clearSpotTimer(id);
                 resetSpotToEmpty(id);
+                syncGatePowerBySpots();
               } else {
                 renderReservedSpot(id, plate, sec);
               }
